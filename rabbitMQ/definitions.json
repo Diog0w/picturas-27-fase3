@@ -172,6 +172,20 @@
             "durable": true,
             "auto_delete": false,
             "arguments": {}
+        },
+        {
+            "name": "color_grade_queue",
+            "vhost": "/",
+            "durable": true,
+            "auto_delete": false,
+            "arguments": {}
+        },
+        {
+            "name": "blur_faces_queue",
+            "vhost": "/",
+            "durable": true,
+            "auto_delete": false,
+            "arguments": {}
         }
     ],
     "exchanges": [
@@ -344,6 +358,22 @@
             "destination": "video_queue",
             "destination_type": "queue",
             "routing_key": "video_queue",
+            "arguments": {}
+        },
+        {
+            "source": "picturas",
+            "vhost": "/",
+            "destination": "color_grade_queue",
+            "destination_type": "queue",
+            "routing_key": "color_grade_queue",
+            "arguments": {}
+        },
+        {
+            "source": "picturas",
+            "vhost": "/",
+            "destination": "blur_faces_queue",
+            "destination_type": "queue",
+            "routing_key": "blur_faces_queue",
             "arguments": {}
         }
     ]

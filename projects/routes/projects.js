@@ -63,7 +63,9 @@ const {
   videoPipeline,
   unsupportedVideoTools,
   videoOps,
+  VIDEO_ONLY_TOOLS,
   validateFrameExtraction,
+  validatePipeline,
   insertPipelineTool,
 } = require("../utils/video");
 const { persistFrameResults } = require("../utils/frameResults");
@@ -94,6 +96,7 @@ const advanced_tools = [
   "obj_ai",
   "people_ai",
   "expand_ai",
+  "blur_faces",
 ];
 
 // Conta quantas ferramentas avançadas existem neste projeto (independente de imagens)
@@ -132,7 +135,8 @@ function advanced_tool_num(project) {
   if (charged > totalAdv) charged = totalAdv;
 
   const newTools = totalAdv - charged;
-  const adv_ops = newTools > 0 ? newTools * project.imgs.length : 0;
+  const imageCount = (project.imgs || []).filter((img) => !isVideoMedia(img)).length;
+  const adv_ops = newTools > 0 ? newTools * imageCount : 0;
 
   return { totalAdv, charged, newTools, adv_ops };
 }
@@ -210,8 +214,10 @@ function process_msg() {
       
       if (msg_content.status === "error") {
         console.log(JSON.stringify(msg_content));
+        const errCode = msg_content.error?.code ?? 5000;
+        const errMsg = msg_content.error?.msg || msg_content.error?.message || "Processing failed";
         if (/preview/.test(msg_id)) {
-          send_msg_client_preview_error(`update-client-preview-${uuidv4()}`, timestamp, runnerId, msg_content.error.code, msg_content.error.msg)
+          send_msg_client_preview_error(`update-client-preview-${uuidv4()}`, timestamp, runnerId, errCode, errMsg)
         }
         
         else {
@@ -219,8 +225,8 @@ function process_msg() {
             user_msg_id,
             timestamp,
             runnerId,   
-            msg_content.error.code,
-            msg_content.error.msg
+            errCode,
+            errMsg
           );
         }
         return;
@@ -1089,7 +1095,7 @@ router.post("/:user/:project/preview/:img", checkSharePermission, requireEditPer
         return res.status(400).jsonp("No tools selected");
       }
 
-      const pipelineError = validateFrameExtraction(project.tools);
+      const pipelineError = validatePipeline(project.tools);
       if (pipelineError) return res.status(400).jsonp(pipelineError);
 
       const previewImg = project.imgs.filter((i) => i._id == req.params.img)[0];
@@ -1403,10 +1409,19 @@ router.post("/:user/:project/tool", checkSharePermission, requireEditPermission,
     return;
   }
 
-  let required_types = ["free", "premium"];
+  const hasCustomLut =
+    req.body.procedure === "color_grade" &&
+    Boolean(req.body.params && req.body.params.lutContent);
 
-  if (!advanced_tools.includes(req.body.procedure))
+  let required_types = hasCustomLut ? ["premium"] : ["free", "premium"];
+
+  if (
+    !hasCustomLut &&
+    !advanced_tools.includes(req.body.procedure) &&
+    !VIDEO_ONLY_TOOLS.includes(req.body.procedure)
+  ) {
     required_types.push("anonymous");
+  }
 
   const callerId = getCallerId(req);
 
@@ -1415,7 +1430,10 @@ router.post("/:user/:project/tool", checkSharePermission, requireEditPermission,
     .then((resp) => {
       // Check user type before proceeding
       if (!required_types.includes(resp.data.type)) {
-        return res.status(403).jsonp(`User type can't use this tool`);
+        const denyMsg = hasCustomLut
+          ? "Custom 3D LUT (.cube) files require a Premium plan"
+          : "User type can't use this tool";
+        return res.status(403).jsonp(denyMsg);
       }
 
       // Get project and insert new tool
@@ -1423,7 +1441,7 @@ router.post("/:user/:project/tool", checkSharePermission, requireEditPermission,
         .then(async (project) => {
           const tool = { procedure: req.body.procedure, params: req.body.params };
           const tools = insertPipelineTool(project.tools, tool);
-          const pipelineError = validateFrameExtraction(tools);
+          const pipelineError = validatePipeline(tools);
           if (pipelineError) return res.status(400).jsonp(pipelineError);
           project.tools = tools;
 
@@ -1477,7 +1495,7 @@ router.post(
       .then(async (project) => {
         if (!Array.isArray(req.body)) return res.status(400).jsonp("Tools must be an array");
         const tools = req.body.map((tool, position) => ({ ...tool, position }));
-        const pipelineError = validateFrameExtraction(tools);
+        const pipelineError = validatePipeline(tools);
         if (pipelineError) return res.status(400).jsonp(pipelineError);
         project.tools = tools;
 
@@ -1543,7 +1561,7 @@ router.post("/:user/:project/process", checkSharePermission, requireEditPermissi
         return;
       }
 
-      const pipelineError = validateFrameExtraction(project.tools);
+      const pipelineError = validatePipeline(project.tools);
       if (pipelineError) return res.status(400).jsonp(pipelineError);
 
       // Video
@@ -1860,7 +1878,22 @@ router.put(
       .then(async (project) => {
         try {
           const tool_pos = project.tools.findIndex((i) => i._id == req.params.tool);
+          if (tool_pos === -1) {
+            return res.status(404).jsonp("Tool not found");
+          }
           const prev_tool = project.tools[tool_pos];
+
+          if (
+            prev_tool.procedure === "color_grade" &&
+            req.body.params &&
+            req.body.params.lutContent
+          ) {
+            const callerId = getCallerId(req);
+            const userResp = await axios.get(users_ms + `${callerId}/type`, { httpsAgent });
+            if (userResp.data.type !== "premium") {
+              return res.status(403).jsonp("Custom 3D LUT (.cube) files require a Premium plan");
+            }
+          }
 
           project.tools[tool_pos] = {
             position: prev_tool.position,
@@ -1869,7 +1902,7 @@ router.put(
             _id: prev_tool._id,
           };
 
-          const pipelineError = validateFrameExtraction(project.tools);
+          const pipelineError = validatePipeline(project.tools);
           if (pipelineError) return res.status(400).jsonp(pipelineError);
 
           const updated = await Project.updateIfVersion(

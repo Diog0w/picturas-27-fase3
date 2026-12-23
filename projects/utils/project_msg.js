@@ -18,6 +18,8 @@ const queues = {
     'people_ai': 'people_ai_queue',
     'expand_ai': 'expand_ai_queue',
     'watermark': 'watermark_queue',
+    'color_grade': 'color_grade_queue',
+    'blur_faces': 'blur_faces_queue',
     'video': 'video_queue',
     'project': 'project_queue',
     'ws': 'ws_queue'
