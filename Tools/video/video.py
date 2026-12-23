@@ -5,8 +5,8 @@ processes it with video_processor and replies to the projects orchestrator on
 project_queue. Progress is sent straight to the WebSocket gateway (ws_queue),
 as a percentage.
 
-Unlike the image tools, the message is only acknowledged after the job ends:
-if the worker dies midway, RabbitMQ redelivers it.
+Unlike the legacy image tools, the message is only acknowledged after the job
+ends, and the worker automatically reconnects if RabbitMQ restarts.
 """
 import datetime
 import json
@@ -18,8 +18,10 @@ import pika
 import pytz
 from pika.exchange_type import ExchangeType
 
-import utils.env as env
-from effects import UnsupportedEffect
+from effects import InvalidBlurFaces, InvalidColorGrade, UnsupportedEffect
+from frame_extraction import InvalidExtraction
+from silence_removal import InvalidSilenceRemoval
+from utils.worker import log_event, rabbit_credentials, touch_health
 from video_processor import InvalidSpeed, InvalidTrim, InvalidVideo, process_video
 
 EXCHANGE = "picturas"
@@ -35,6 +37,10 @@ CODES = {
     "invalid_trim": 2003,
     "invalid_video": 2004,
     "invalid_speed": 2005,
+    "invalid_color_grade": 2006,
+    "invalid_blur_faces": 2007,
+    "invalid_silence_removal": 2008,
+    "invalid_extraction": 2009,
 }
 
 
@@ -44,30 +50,39 @@ def now():
 
 class VideoWorker:
     def __init__(self):
-        self._connection = self._connect()
-        self._channel = self._connection.channel()
-        self._channel.exchange_declare(exchange=EXCHANGE,
-                                       exchange_type=ExchangeType.direct, durable=True)
-        self._channel.queue_declare(queue=VIDEO_QUEUE, durable=True)
-        self._channel.queue_bind(queue=VIDEO_QUEUE, exchange=EXCHANGE, routing_key=VIDEO_QUEUE)
-        # one video at a time per replica; parallelism comes from replicas
-        self._channel.basic_qos(prefetch_count=1)
+        self._connection = None
+        self._channel = None
 
-    @staticmethod
-    def _connect():
-        credentials = pika.PlainCredentials(env.RABBITMQ_USERNAME, env.RABBITMQ_PASSWORD)
+    def _connect(self):
+        host, port, user, password = rabbit_credentials()
+        credentials = pika.PlainCredentials(user, password)
         params = pika.ConnectionParameters(
-            env.RABBITMQ_HOST, int(env.RABBITMQ_PORT), "/", credentials,
+            host, port, "/", credentials,
             # processing a video blocks this thread for minutes; without a
             # heartbeat the broker does not drop the connection midway
             heartbeat=0,
         )
-        for attempt in range(30):
+        delay = 1.0
+        while True:
             try:
-                return pika.BlockingConnection(params)
-            except pika.exceptions.AMQPConnectionError:
-                time.sleep(2)
-        raise RuntimeError("Could not connect to RabbitMQ")
+                conn = pika.BlockingConnection(params)
+                ch = conn.channel()
+                ch.exchange_declare(exchange=EXCHANGE,
+                                    exchange_type=ExchangeType.direct, durable=True)
+                ch.queue_declare(queue=VIDEO_QUEUE, durable=True)
+                ch.queue_bind(queue=VIDEO_QUEUE, exchange=EXCHANGE, routing_key=VIDEO_QUEUE)
+                # one video at a time per replica; parallelism comes from replicas
+                ch.basic_qos(prefetch_count=1)
+                self._connection = conn
+                self._channel = ch
+                touch_health()
+                log_event(MICROSERVICE, "INFO", "rabbitmq_connected", queue=VIDEO_QUEUE)
+                return
+            except pika.exceptions.AMQPConnectionError as exc:
+                log_event(MICROSERVICE, "WARNING", "rabbitmq_connect_retry",
+                          error=str(exc), retry_in_s=delay)
+                time.sleep(delay)
+                delay = min(delay * 2, 15.0)
 
     def _publish(self, queue, msg):
         self._channel.basic_publish(exchange=EXCHANGE, routing_key=queue,
@@ -110,6 +125,7 @@ class VideoWorker:
         })
 
     def _progress(self, progress, preview, percent):
+        touch_health()
         if not progress or not progress.get("user"):
             return
         self._publish(WS_QUEUE, {
@@ -125,6 +141,7 @@ class VideoWorker:
 
     def callback(self, ch, method, properties, body):
         started = now()
+        touch_health()
         info = {}
         try:
             info = json.loads(body.decode())
@@ -136,12 +153,18 @@ class VideoWorker:
             preview = bool(params.get("preview"))
             progress = params.get("progress") or {}
         except (ValueError, KeyError) as e:
-            print(f"[video] invalid message discarded: {e}", flush=True)
+            log_event(MICROSERVICE, "WARNING", "malformed_message_discarded", error=str(e))
             ch.basic_ack(delivery_tag=method.delivery_tag)
             return
 
-        print(f"[video] msg={msg_id} preview={preview} tools={[t.get('procedure') for t in tools]}",
-              flush=True)
+        log_event(
+            MICROSERVICE,
+            "INFO",
+            "job_started",
+            msg_id=msg_id,
+            preview=preview,
+            tools=[t.get("procedure") for t in tools],
+        )
 
         if info.get("procedure") != "video":
             self._reply_error(msg_id, started, CODES["wrong_procedure"],
@@ -153,27 +176,67 @@ class VideoWorker:
                     progress_cb=lambda pct: self._progress(progress, preview, pct),
                 )
                 self._reply_success(msg_id, started, output_uri, result)
-                print(f"[video] msg={msg_id} ok frames={result['frames']} "
-                      f"t={(now() - started).total_seconds():.1f}s", flush=True)
+                log_event(
+                    MICROSERVICE,
+                    "INFO",
+                    "job_succeeded",
+                    msg_id=msg_id,
+                    frames=result.get("frames"),
+                    duration_s=round((now() - started).total_seconds(), 2),
+                )
             except UnsupportedEffect as e:
+                log_event(MICROSERVICE, "WARNING", "job_rejected", msg_id=msg_id, error=str(e))
                 self._reply_error(msg_id, started, CODES["unsupported_effect"], str(e), input_uri)
             except InvalidTrim as e:
+                log_event(MICROSERVICE, "WARNING", "job_rejected", msg_id=msg_id, error=str(e))
                 self._reply_error(msg_id, started, CODES["invalid_trim"], str(e), input_uri)
             except InvalidSpeed as e:
+                log_event(MICROSERVICE, "WARNING", "job_rejected", msg_id=msg_id, error=str(e))
                 self._reply_error(msg_id, started, CODES["invalid_speed"], str(e), input_uri)
+            except InvalidColorGrade as e:
+                log_event(MICROSERVICE, "WARNING", "job_rejected", msg_id=msg_id, error=str(e))
+                self._reply_error(msg_id, started, CODES["invalid_color_grade"], str(e), input_uri)
+            except InvalidBlurFaces as e:
+                log_event(MICROSERVICE, "WARNING", "job_rejected", msg_id=msg_id, error=str(e))
+                self._reply_error(msg_id, started, CODES["invalid_blur_faces"], str(e), input_uri)
+            except InvalidSilenceRemoval as e:
+                log_event(MICROSERVICE, "WARNING", "job_rejected", msg_id=msg_id, error=str(e))
+                self._reply_error(msg_id, started, CODES["invalid_silence_removal"], str(e), input_uri)
+            except InvalidExtraction as e:
+                log_event(MICROSERVICE, "WARNING", "job_rejected", msg_id=msg_id, error=str(e))
+                self._reply_error(msg_id, started, CODES["invalid_extraction"], str(e), input_uri)
             except InvalidVideo as e:
+                log_event(MICROSERVICE, "WARNING", "job_rejected", msg_id=msg_id, error=str(e))
                 self._reply_error(msg_id, started, CODES["invalid_video"], str(e), input_uri)
             except Exception as e:  # noqa: BLE001 - any other failure is reported
+                log_event(MICROSERVICE, "ERROR", "job_failed", msg_id=msg_id, error=str(e))
                 self._reply_error(msg_id, started, CODES["error_processing"], str(e), input_uri)
 
         # manual ack only at the end
+        touch_health()
         ch.basic_ack(delivery_tag=method.delivery_tag)
 
     def run(self):
-        self._channel.basic_consume(queue=VIDEO_QUEUE, on_message_callback=self.callback,
-                                    auto_ack=False)
-        print("[video] waiting for jobs on video_queue", flush=True)
-        self._channel.start_consuming()
+        while True:
+            try:
+                self._connect()
+                self._channel.basic_consume(queue=VIDEO_QUEUE, on_message_callback=self.callback,
+                                            auto_ack=False)
+                log_event(MICROSERVICE, "INFO", "worker_ready", queue=VIDEO_QUEUE)
+                self._channel.start_consuming()
+            except (
+                pika.exceptions.AMQPConnectionError,
+                pika.exceptions.StreamLostError,
+                pika.exceptions.ChannelClosedByBroker,
+            ) as exc:
+                log_event(MICROSERVICE, "WARNING", "rabbitmq_disconnected", error=str(exc))
+                time.sleep(2.0)
+            finally:
+                if self._connection and self._connection.is_open:
+                    try:
+                        self._connection.close()
+                    except Exception:  # noqa: BLE001
+                        pass
 
 
 if __name__ == "__main__":
