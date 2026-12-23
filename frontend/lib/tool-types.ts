@@ -84,6 +84,40 @@ export interface ExtractFramesParams {
   format: "png" | "jpeg";
 }
 
+export type ColorGradePreset =
+  | "none"
+  | "cinematic"
+  | "warm"
+  | "cool"
+  | "vintage"
+  | "sepia"
+  | "bw"
+  | "high_contrast";
+
+export interface ColorGradeToolParams {
+  preset: ColorGradePreset;
+  intensity: number; // 0 - 100
+  gamma: number; // 0.2 - 3.0
+  lutContent?: string;
+  lutName?: string;
+}
+
+export interface BlurFacesToolParams {
+  mode: "blur" | "pixelate";
+  strength: number; // 1 - 10
+  padding: number; // 0 - 100
+}
+
+export type SilenceProfile = "soft" | "balanced" | "aggressive" | "custom";
+
+export interface SilenceRemovalToolParams {
+  profile: SilenceProfile;
+  thresholdDb: number; // -60 to -20
+  minPauseSec: number; // 0.3 to 5.0
+  marginMs: number; // 0 to 1000
+  backgroundMusic: boolean;
+}
+
 export type ToolParams =
   | BinarizationToolParams
   | BorderToolParams
@@ -97,6 +131,9 @@ export type ToolParams =
   | SpeedToolParams
   | ExpandAiParams
   | ExtractFramesParams
+  | ColorGradeToolParams
+  | BlurFacesToolParams
+  | SilenceRemovalToolParams
   | object;
 
 export type ToolNames =
@@ -117,8 +154,11 @@ export type ToolNames =
   | "obj_ai"
   | "people_ai"
   | "expand_ai"
+  | "color_grade"
+  | "blur_faces"
   | "trim"
   | "speed"
   | "subtitles"
+  | "silence_removal"
   | "extract_frames"
   | "project";

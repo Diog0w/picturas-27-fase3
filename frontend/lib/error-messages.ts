@@ -230,6 +230,39 @@ export function getAiErrorMessage(
             "Não foi possível detetar objetos na imagem. Tenta novamente ou usa outra imagem com mais contraste.",
         };
 
+      case 2500: // blur_faces
+      case 2501:
+      case 2502:
+      case 2503:
+        return {
+          title: "Erro na anonimização de rostos",
+          description:
+            backendMsg ??
+            "Não foi possível anonimizar rostos neste ficheiro. Verifica os parâmetros e o formato da imagem.",
+        };
+
+      case 2600: // color_grade
+      case 2601:
+      case 2602:
+      case 2603:
+        return {
+          title: "Erro no tratamento de cor",
+          description:
+            backendMsg ??
+            "Não foi possível aplicar o tratamento de cor ou a LUT .cube. Verifica os parâmetros e tenta novamente.",
+        };
+
+      case 2006: // video color_grade
+      case 2007: // video blur_faces
+      case 2008: // video silence_removal
+      case 2009: // video extract_frames
+        return {
+          title: "Parâmetros de vídeo inválidos",
+          description:
+            backendMsg ??
+            "Um dos efeitos de vídeo tem parâmetros inválidos. Revê a configuração na barra de ferramentas.",
+        };
+
       // Se tiveres códigos extra dos outros serviços (people_ai, text_ai), vais só acrescentando aqui.
     }
   }
