@@ -33,9 +33,13 @@ Behind the gateway:
   `picturas` direct exchange (RabbitMQ) and reading/writing the shared `image_data` volume.
   - Image tools (PIL): `binarization`, `border`, `brightness`, `contrast`, `cut`, `resize`,
     `rotate`, `saturation`; `watermark` runs from a pre-built public image.
+  - Polymorphic Phase 3 tools (shared core in `Tools/utils/`, image microservice + `video_tool`):
+    - `color_grade`: built-in cinema presets, gamma, and Premium 3D `.cube` LUTs (`color_grade_queue`).
+    - `blur_faces`: local OpenCV YuNet face anonymization with Gaussian blur or pixelation (`blur_faces_queue`).
   - AI tools: `bg_remove_ai`, `cut_ai`, `expand_ai` (uses `generative-mock/`), `obj_ai`,
     `people_ai`, `text_ai`, `upgrade_ai`.
-  - `Tools/utils/`: shared RabbitMQ, image I/O and message helpers.
+  - `Tools/utils/`: shared RabbitMQ helpers (`worker.py` resilient manual-ack worker for new tools),
+    shared polymorphic cores (`color_grade_core.py`, `blur_faces_core.py`), and legacy helpers.
   - `Tools/video/` (`video_tool`): the single video worker, see below.
 - `rabbitMQ/definitions.json`: queues, exchange and bindings.
 - `docker-compose.yaml`: the single source of truth for services and configuration.
@@ -61,6 +65,20 @@ Behind the gateway:
 - `trim` (`start`/`end` in seconds) and `speed` (`factor` 0.25–5) are video-only and apply to
   one video (`params.imgId`); every other effect applies to all media. Images skip video-only
   tools. Each effect on a video counts as one operation.
+- `color_grade` is polymorphic (image + video) and project-wide: built-in presets and gamma are
+  available to all profiles on images (free/premium on video); custom 3D `.cube` LUTs (17³, 33³,
+  65³, max 1.5 MB) require a **premium** profile (`403` otherwise). Both image and video workers
+  import `Tools/utils/color_grade_core.py` (pre-compiled once per video pass).
+- `blur_faces` is polymorphic (image + video) and classified as an advanced AI tool (blocked for
+  anonymous; consumes 1 daily op per image or video for free accounts, without double-charging
+  videos). Uses bundled `Tools/models/face_detection_yunet_2023mar.onnx` via
+  `Tools/utils/blur_faces_core.py`; runs every `BLUR_FACES_DETECT_EVERY` frames (default 3) on
+  video. Zero faces detected is a safe no-op.
+- `silence_removal` is video-only, project-wide (no `imgId`) and unique (at most once per
+  pipeline). It runs as an ordered stage inside `video_tool` (`Tools/video/silence_removal.py`):
+  streams 16 kHz PCM from FFmpeg, detects pauses using soft/balanced/aggressive/custom thresholds
+  with speech margins, and cuts/concatenates A/V with 10 ms fades. No audio, no pauses found, or
+  >95% silence are safe no-ops. Place before `subtitles` for synced captions.
 - `subtitles` is video-only and project-wide (no `imgId`): Faster-Whisper CPU/int8
   detects the spoken language and burns captions into the MP4. No audio/speech is a no-op.
   It runs as an ordered stage inside the existing video worker; contiguous ordinary
@@ -86,11 +104,17 @@ Replacing an older (e.g. Phase 1) checkout: it shares the Compose project name `
 its volumes, whose S3 layout (one bucket per user) is incompatible. Run
 `docker compose down -v --remove-orphans` once before the first `up`.
 
-Video worker tests run on the host (needs ffmpeg/ffprobe on the PATH, no Docker):
+Video worker and Phase 3 polymorphic tool tests run on the host (needs ffmpeg/ffprobe on the PATH, no Docker):
 
 ```bash
 cd Tools/video && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest -q tests
+```
+
+Orchestrator pipeline and validation tests run with Node.js:
+
+```bash
+cd projects && node --test tests/*.test.js
 ```
 
 - Open `https://localhost:8080` (https, port 8080) and accept the self-signed certificate.

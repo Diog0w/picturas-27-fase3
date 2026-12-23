@@ -32,6 +32,8 @@ PictuRAS is a web-based image and video editing platform that combines tradition
 ### Core Image Processing
 
 - **Basic Editing**: brightness, contrast, saturation adjustments
+- **Advanced Color Grading**: cinema presets, gamma adjustment, and Premium 3D `.cube` LUTs (polymorphic: images and videos)
+- **Privacy / Face Anonymization**: local OpenCV YuNet face detection with Gaussian blur or pixelation (polymorphic: images and videos)
 - **Geometric Operations**: resize, rotate, crop
 - **Filters and Effects**: binarization, borders, watermark
 - **Bulk Processing**: apply a pipeline of tools to multiple images
@@ -40,13 +42,14 @@ PictuRAS is a web-based image and video editing platform that combines tradition
 
 - **Upload and playback**: MP4, MOV and WebM videos, validated on upload (container, codec,
   duration, size, resolution) with per-plan limits — free 60 s / 100 MB, premium 600 s / 1 GB
-- **Video-only tools**: `trim` (start/end in seconds) and `speed` (factor 0.25–5)
+- **Video-only tools**: `trim` (start/end in seconds), `speed` (factor 0.25–5), and `silence_removal` (automatic pause cutting with A/V sync)
 - **Automatic subtitles**: local speech recognition (Faster-Whisper), captions burned into the
   video in the spoken language — see [Video Tools](#-video-tools)
 - **Extract frames**: turn every video into up to 100 PNG/JPEG stills, by count or interval,
   as the last pipeline step
-- **Shared effects**: brightness, contrast, saturation, binarization, border, resize, rotate and
-  crop also apply to every frame of a video
+- **Shared effects**: brightness, contrast, saturation, binarization, border, resize, rotate,
+  crop, `color_grade` (presets, gamma, 3D LUTs), and `blur_faces` (face anonymization) also apply
+  to every frame of a video
 - **Fast preview**: previews render only the first 3 s (`VIDEO_PREVIEW_SECONDS`)
 - **Export**: always MP4 (H.264 + AAC), keeping the original audio
 - AI tools, watermark and PDF export are image-only and hidden in projects that contain videos
@@ -377,6 +380,12 @@ All configuration currently lives as `environment:` entries in `docker-compose.y
 | `WHISPER_MODEL`                               | `small`                       | video_tool             | Faster-Whisper model for automatic subtitles |
 | `WHISPER_CACHE_DIR`                           | `/models/whisper`             | video_tool             | Model cache (the `whisper_models` volume)    |
 | `WHISPER_CPU_THREADS`                         | `2`                           | video_tool             | CPU threads for speech recognition           |
+| `JSON_BODY_LIMIT`                             | `2mb`                         | api_gateway, projects  | Max JSON request body (supports `.cube` LUTs)|
+| `COLOR_GRADE_MAX_LUT_BYTES`                   | `1572864`                     | projects, color_grade, video | Max 3D `.cube` LUT size (1.5 MB)      |
+| `BLUR_FACES_DETECT_EVERY`                     | `3`                           | video_tool             | Frame stride for YuNet face detection        |
+| `BLUR_FACES_SCORE_THRESHOLD`                  | `0.6`                         | blur_faces, video_tool | Minimum confidence threshold for YuNet       |
+| `MAX_IMAGE_PIXELS`                            | `40000000`                    | color_grade, blur_faces| Decompression-bomb guard (40 MP)             |
+| `SILENCE_X264_PRESET` / `_CRF`                | `veryfast` / `23`             | video_tool             | x264 encoding settings for silence removal   |
 
 ⚠️ If you change `JWT_SECRET_KEY`, change it in **all three** services (`users`, `api_gateway`,
 `ws_gateway`) or authentication silently breaks.
@@ -480,6 +489,33 @@ into still images.
 Adapted from the Phase 1 submissions of groups **PL2-G5** (interval sampling, bounded output)
 and **PL5-G6** (count-based PNG/JPEG extraction, frame manifest with timestamps) — see
 [AUTHORS.md](AUTHORS.md).
+
+### Silence and pause removal
+
+Choose **Remove Silences** in the toolbar, select a profile (`Soft`, `Balanced`, `Aggressive`, or
+`Custom`), optionally enable the voice-band filter for background music, and **Save**. **Apply**
+detects pauses via streaming 16 kHz RMS analysis and cuts silent intervals from every video in
+the project while keeping audio and video synchronized (with 10 ms edge fades to avoid audio clicks).
+
+- Project-wide, video-only, and unique (at most once per pipeline). Original images skip it.
+- Videos without audio, without pauses matching the thresholds, or with >95% silence are treated
+  as safe no-ops without failing the batch.
+- Place before **Automatic subtitles** so speech recognition runs faster on the tightened timeline.
+
+Adapted from the Phase 1 submission of group **PL2-G6** (`UC-VID-001`, see [AUTHORS.md](AUTHORS.md)).
+
+### Polymorphic color grading (presets & 3D LUTs) and face anonymization
+
+- **Color Grading / LUT** (`color_grade`): applies cinema presets (`cinematic`, `warm`, `cool`,
+  `vintage`, `sepia`, `bw`, `high_contrast`), gamma (`0.2–3.0`), intensity blending (`0–100%`), and
+  custom 3D `.cube` LUTs (17³, 33³, 65³, up to 1.5 MB, **Premium** plan). Shared core in
+  `Tools/utils/color_grade_core.py` runs identically in `color_grade_tool` (images) and `video_tool`
+  (single-pass video frames). Adapted from **PL3-G7** (`UC-VID-005`) and **PL1-G7** (`UC-VID-002`).
+- **Anonymize Faces** (`blur_faces`): local OpenCV YuNet ONNX face detection with Gaussian blur
+  or pixelation (`strength` 1–10, `padding` 0–100%). Shared core in `Tools/utils/blur_faces_core.py`
+  runs in `blur_faces_tool` (images) and `video_tool` (N-frame stride on video). Classified as an
+  advanced tool (requires `free` or `premium` account; no external API calls). Adapted from
+  **PL2-G5** (`UC-VID-004`).
 
 ### Playback
 

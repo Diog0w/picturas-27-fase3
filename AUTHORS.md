@@ -62,10 +62,44 @@ output:
 - **PG64044** — Vítor Hugo Inácio Mina
 - **PG65418** — João Pedro Belece Bernardo
 
-## Continuation — Group PL?-?, 2026/2027
+## Phase 3 — Production-ready feature integration (2026/2027)
 
-That is you. Add your names here as you start working on the project:
+Integrated three production-ready features (polymorphic advanced color grading with 3D `.cube`
+LUTs, polymorphic local face anonymization with OpenCV YuNet, and video silence/pause removal),
+resilient RabbitMQ image workers, shared polymorphic cores, automated tests, and deployment
+hardening:
 
-- **PG?????** — _name_
+- **PG65406** — Diogo Henrique Costa Ferreira
+
+### Phase 1 origin teams credited for Phase 3 features
+
+The three Phase 3 features were adapted from the specifications and MVP implementations of the
+following Phase 1 groups (2026/2027):
+
+**PL3-G7** (`UC-VID-005`) — color grading presets, gamma adjustment, and 3D `.cube` LUT validation:
+
+- **PG62405** — João Afonso Almeida Sousa
+- **PG63951** — Duarte Pinto Bravo
+- **PG63976** — Ivo Costa Sousa
+- **PG64022** — Ricardo Eusebio Cerqueira
+- **PG65445** — Tiago Gonçalves Melo
+
+**PL1-G7** (`UC-VID-002`) — advanced color treatment specification, finite numeric guards, and non-destructive frame validation:
+
+- **PG63945** — Diogo Filipe Oliveira da Silva
+- **PG64179** — Rui Miguel Geraldes Branco da Cruz
+- **PG65402** — David Filipe Rocha Figueiredo
+- **PG65406** — Diogo Henrique Costa Ferreira
+- **PG65419** — João Pedro Silva de Carvalho
+
+**PL2-G5** (`UC-VID-004`, also credited above) — local OpenCV YuNet ONNX face detection, bounding-box padding, downscaled blur/pixelation, and N-frame detection stride.
+
+**PL2-G6** (`UC-VID-001`) — audio-only streaming RMS silence detection, soft/balanced/aggressive profiles, speech margin preservation, and frame-aligned FFmpeg concat cuts:
+
+- **PG63923** — António Sousa
+- **PG63926** — Bruno Vale
+- **PG63927** — Bruno Sousa
+- **PG63947** — Diogo Macedo
+- **PG65442** — Sérgio Vieira
 
 _Note: minor improvements and adjustments have also been introduced by the course lecturers._

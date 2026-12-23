@@ -97,8 +97,8 @@ services:
       - "5672:5672"
       - "15672:15672"
     environment:
-      RABBITMQ_DEFAULT_USER: "user"
-      RABBITMQ_DEFAULT_PASS: "password"
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-user}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-password}
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
@@ -138,13 +138,21 @@ services:
     environment:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
-      RABBITMQ_USER: user
-      RABBITMQ_PASS: password
+      RABBITMQ_USER: ${RABBITMQ_USER:-user}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-password}
+      JSON_BODY_LIMIT: ${JSON_BODY_LIMIT:-2mb}
+      COLOR_GRADE_MAX_LUT_BYTES: ${COLOR_GRADE_MAX_LUT_BYTES:-1572864}
       # Per-profile video limits
-      VIDEO_FREE_MAX_DURATION_S: 60
-      VIDEO_FREE_MAX_SIZE_MB: 100
-      VIDEO_PREMIUM_MAX_DURATION_S: 600
-      VIDEO_PREMIUM_MAX_SIZE_MB: 1024
+      VIDEO_FREE_MAX_DURATION_S: ${VIDEO_FREE_MAX_DURATION_S:-60}
+      VIDEO_FREE_MAX_SIZE_MB: ${VIDEO_FREE_MAX_SIZE_MB:-100}
+      VIDEO_PREMIUM_MAX_DURATION_S: ${VIDEO_PREMIUM_MAX_DURATION_S:-600}
+      VIDEO_PREMIUM_MAX_SIZE_MB: ${VIDEO_PREMIUM_MAX_SIZE_MB:-1024}
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"const https=require('https');https.get({host:'127.0.0.1',port:9001,path:'/health',rejectUnauthorized:false},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     networks:
       - elk
     volumes:
@@ -174,9 +182,9 @@ services:
       - "10001:10001"
     restart: on-failure
     environment:
-      - FREE_DAILY_OP=5
-      - JWT_SECRET_KEY=lisan_al_gaib
-      - FIELD_ENCRYPTION_KEY=uma-frase-secreta-bem-grande-ou-64-hex
+      - FREE_DAILY_OP=${FREE_DAILY_OP:-5}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-lisan_al_gaib}
+      - FIELD_ENCRYPTION_KEY=${FIELD_ENCRYPTION_KEY:-uma-frase-secreta-bem-grande-ou-64-hex}
     networks:
       - elk
     volumes:
@@ -205,7 +213,7 @@ services:
       - "11001:11001"
     restart: on-failure
     environment:
-      - SECRET_KEY=card_secret_key
+      - SECRET_KEY=${SUBSCRIPTIONS_SECRET_KEY:-card_secret_key}
     networks:
       - elk
     volumes:
@@ -219,7 +227,14 @@ services:
       - users
     restart: on-failure
     environment:
-      - JWT_SECRET_KEY=lisan_al_gaib
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-lisan_al_gaib}
+      - JSON_BODY_LIMIT=${JSON_BODY_LIMIT:-2mb}
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"const http=require('http');http.get('http://127.0.0.1:8000/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - elk
     volumes:
@@ -252,17 +267,34 @@ services:
     volumes:
       - image_data:/app/images
 
-  # Video worker (ffmpeg isolated in the container)
+  # Video worker (ffmpeg, Faster-Whisper, OpenCV YuNet, LUTs, silence removal)
   video_tool:
     build:
       context: ./Tools
       dockerfile: video/Dockerfile
     restart: on-failure
+    mem_limit: ${VIDEO_TOOL_MEM_LIMIT:-3g}
+    cpus: ${VIDEO_TOOL_CPUS:-2.0}
     environment:
-      VIDEO_PREVIEW_SECONDS: 3
-      WHISPER_MODEL: small
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-user}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-password}
+      VIDEO_PREVIEW_SECONDS: ${VIDEO_PREVIEW_SECONDS:-3}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
       WHISPER_CACHE_DIR: /models/whisper
-      WHISPER_CPU_THREADS: 2
+      WHISPER_CPU_THREADS: ${WHISPER_CPU_THREADS:-2}
+      COLOR_GRADE_MAX_LUT_BYTES: ${COLOR_GRADE_MAX_LUT_BYTES:-1572864}
+      BLUR_FACES_DETECT_EVERY: ${BLUR_FACES_DETECT_EVERY:-3}
+      BLUR_FACES_SCORE_THRESHOLD: ${BLUR_FACES_SCORE_THRESHOLD:-0.6}
+      SILENCE_X264_PRESET: ${SILENCE_X264_PRESET:-veryfast}
+      SILENCE_X264_CRF: ${SILENCE_X264_CRF:-23}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import pathlib,sys; p=pathlib.Path('/tmp/worker_healthy'); sys.exit(0 if p.is_file() else 1)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     networks:
       - elk
     depends_on:
@@ -271,6 +303,65 @@ services:
     volumes:
       - image_data:/app/images
       - whisper_models:/models/whisper
+
+  # Polymorphic image worker: advanced color grading (presets, gamma, 3D .cube LUTs)
+  color_grade_tool:
+    build:
+      context: ./Tools
+      dockerfile: color_grade/Dockerfile
+    restart: on-failure
+    mem_limit: ${COLOR_GRADE_MEM_LIMIT:-512m}
+    cpus: ${COLOR_GRADE_CPUS:-1.0}
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-user}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-password}
+      MAX_IMAGE_PIXELS: ${MAX_IMAGE_PIXELS:-40000000}
+      COLOR_GRADE_MAX_LUT_BYTES: ${COLOR_GRADE_MAX_LUT_BYTES:-1572864}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import pathlib,sys; p=pathlib.Path('/tmp/worker_healthy'); sys.exit(0 if p.is_file() else 1)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - elk
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - image_data:/app/images
+
+  # Polymorphic image worker: local face anonymization (OpenCV YuNet blur/pixelate)
+  blur_faces_tool:
+    build:
+      context: ./Tools
+      dockerfile: blur_faces/Dockerfile
+    restart: on-failure
+    mem_limit: ${BLUR_FACES_MEM_LIMIT:-768m}
+    cpus: ${BLUR_FACES_CPUS:-1.0}
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-user}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-password}
+      MAX_IMAGE_PIXELS: ${MAX_IMAGE_PIXELS:-40000000}
+      BLUR_FACES_SCORE_THRESHOLD: ${BLUR_FACES_SCORE_THRESHOLD:-0.6}
+      BLUR_FACES_DETECT_MAX_SIDE: ${BLUR_FACES_DETECT_MAX_SIDE:-640}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import pathlib,sys; p=pathlib.Path('/tmp/worker_healthy'); sys.exit(0 if p.is_file() else 1)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - elk
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - image_data:/app/images
 
   border_tool:
     build:
@@ -507,9 +598,9 @@ services:
     environment:
       - RABBITMQ_HOST=rabbitmq
       - RABBITMQ_PORT=5672
-      - RABBITMQ_USER=user
-      - RABBITMQ_PASS=password
-      - JWT_SECRET_KEY=lisan_al_gaib
+      - RABBITMQ_USER=${RABBITMQ_USER:-user}
+      - RABBITMQ_PASS=${RABBITMQ_PASS:-password}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-lisan_al_gaib}
 
   mongo-backup:
     image: mongo:4.4
