@@ -29,9 +29,9 @@ Use this skill whenever adding, modifying, or validating features in the PictuRA
 
 ## Verification checklist before committing
 
-- [ ] Python unit & integration tests pass (`pytest -q Tools/video/tests` and `Tools/utils` tests) including regression tests for `trim`, `speed`, `subtitles`, and `extract_frames`.
-- [ ] Node orchestrator tests pass (`node --test projects/tests/*.test.js`).
-- [ ] `rabbitMQ/definitions.json` is valid JSON with queues and bindings for all new image tools.
-- [ ] `docker-compose.yaml` parses cleanly (`docker compose config`) and has no new hardcoded secrets.
-- [ ] `README.md`, `AGENTS.md`, and `AUTHORS.md` (crediting Phase 1 origin groups) are updated.
-- [ ] Every commit has a small, focused scope and an English subject line under 72 characters.
+- Python unit & integration tests pass (`Tools/video/tests`, `Tools/color_grade/tests`, and `Tools/blur_faces/tests`), including regression tests for `trim`, `speed`, `subtitles`, and `extract_frames`.
+- Node orchestrator tests pass (`node --test tests/*.test.js` inside `projects/`).
+- `rabbitMQ/definitions.json` is valid JSON with queues and bindings for all new image tools.
+- `docker-compose.yaml` parses cleanly (`docker compose config`) and has no new hardcoded secrets.
+- `README.md`, `AGENTS.md`, and `AUTHORS.md` (crediting Phase 1 origin groups) are updated.
+- Every commit has a small, focused scope and an English subject line under 72 characters.
