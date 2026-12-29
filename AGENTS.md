@@ -66,8 +66,9 @@ Behind the gateway:
   one video (`params.imgId`); every other effect applies to all media. Images skip video-only
   tools. Each effect on a video counts as one operation.
 - `color_grade` is polymorphic (image + video) and project-wide: built-in presets and gamma are
-  available to all profiles on images (free/premium on video); custom 3D `.cube` LUTs (17³, 33³,
-  65³, max 1.5 MB) require a **premium** profile (`403` otherwise). Both image and video workers
+  available to all profiles on images (free/premium on video); custom 3D `.cube` LUTs (17³ and
+  33³ within the default 1.5 MB JSON limit; parser also accepts 65³ if raised) require a
+  **premium** profile (`403` otherwise). Both image and video workers
   import `Tools/utils/color_grade_core.py` (pre-compiled once per video pass).
 - `blur_faces` is polymorphic (image + video) and classified as an advanced AI tool (blocked for
   anonymous; consumes 1 daily op per image or video for free accounts, without double-charging

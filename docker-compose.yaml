@@ -552,8 +552,8 @@ services:
     environment:
       - RABBITMQ_HOST=rabbitmq
       - RABBITMQ_PORT=5672
-      - RABBITMQ_USER=user
-      - RABBITMQ_PASS=password
+      - RABBITMQ_USER=${RABBITMQ_USER:-user}
+      - RABBITMQ_PASS=${RABBITMQ_PASS:-password}
       - GEN_EXPAND_URL=http://generative-mock:7860
       
   watermark_tool_ms:
@@ -561,8 +561,8 @@ services:
     restart: always
     environment:
       - RABBITMQ_REQUESTS_QUEUE_NAME=watermark_queue
-      - RABBITMQ_USER=user
-      - RABBITMQ_PASS=password
+      - RABBITMQ_USER=${RABBITMQ_USER:-user}
+      - RABBITMQ_PASS=${RABBITMQ_PASS:-password}
       - RABBITMQ_HOST=rabbitmq
       - PICTURAS_LOG_LEVEL=INFO  # change / remove in production
       - RABBITMQ_RESULTS_EXCHANGE=picturas

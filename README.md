@@ -508,7 +508,8 @@ Adapted from the Phase 1 submission of group **PL2-G6** (`UC-VID-001`, see [AUTH
 
 - **Color Grading / LUT** (`color_grade`): applies cinema presets (`cinematic`, `warm`, `cool`,
   `vintage`, `sepia`, `bw`, `high_contrast`), gamma (`0.2–3.0`), intensity blending (`0–100%`), and
-  custom 3D `.cube` LUTs (17³, 33³, 65³, up to 1.5 MB, **Premium** plan). Shared core in
+  custom 3D `.cube` LUTs (17³ and 33³ within the default 1.5 MB JSON limit; parser also accepts
+  65³ if the limit is raised, **Premium** plan). Shared core in
   `Tools/utils/color_grade_core.py` runs identically in `color_grade_tool` (images) and `video_tool`
   (single-pass video frames). Adapted from **PL3-G7** (`UC-VID-005`) and **PL1-G7** (`UC-VID-002`).
 - **Anonymize Faces** (`blur_faces`): local OpenCV YuNet ONNX face detection with Gaussian blur
